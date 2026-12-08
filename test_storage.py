@@ -8,6 +8,8 @@ from unittest import mock
 from storage import KeyValueStore
 
 MAIN = Path(__file__).with_name("main.py")
+
+
 class StoreTestCase(unittest.TestCase):
 
     def setUp(self):
@@ -16,8 +18,10 @@ class StoreTestCase(unittest.TestCase):
         self.folder = Path(temp_dir.name)
         self.db_file = self.folder / "data.db"
         self.db = KeyValueStore(str(self.db_file))
+
     def reopen(self):
         return KeyValueStore(str(self.db_file))
+
 
 class StringTests(StoreTestCase):
     def test_set_get_and_overwrite(self):
@@ -37,16 +41,19 @@ class StringTests(StoreTestCase):
         self.db.set("k", "1")
         self.db.set("k", "2")
         self.assertEqual(self.reopen().get("k"), "2")
+
     def test_delete_and_exists(self):
         self.db.set("x", "1")
         self.assertTrue(self.db.exists("x"))
         self.assertEqual(self.db.delete("x"), 1)
         self.assertFalse(self.db.exists("x"))
         self.assertEqual(self.db.delete("x"), 0)
+
     def test_delete_survives_restart(self):
         self.db.set("x", "1")
         self.db.delete("x")
         self.assertFalse(self.reopen().exists("x"))
+
     def test_mset_mget(self):
         self.db.mset([("a", "one"), ("b", "two")])
         self.assertEqual(self.db.mget(["a", "missing", "b"]), ["one", None, "two"])
@@ -56,6 +63,7 @@ class StringTests(StoreTestCase):
         self.assertEqual(
             self.db.range("lion", "panda"), [("lion", "1"), ("panda", "2")]
         )
+
     def test_incr_decr(self):
         self.assertEqual(self.db.incr("count"), 1)
         self.assertEqual(self.db.incr("count"), 2)
@@ -72,6 +80,8 @@ class StringTests(StoreTestCase):
         self.db.flushdb()
         self.assertFalse(self.db.exists("a"))
         self.assertFalse(self.reopen().exists("a"))
+
+
 class ExpiryTests(StoreTestCase):
     def test_ttl_values(self):
         self.db.set("plain", "v")
@@ -83,6 +93,7 @@ class ExpiryTests(StoreTestCase):
         self.assertEqual(self.db.expire("short", 30), 1)
         self.assertTrue(0 < self.db.ttl("short") <= 30)
         self.assertEqual(self.db.expire("missing", 30), 0)
+
     def test_key_disappears_after_ttl(self):
         now = time.time()
         with mock.patch("time.time", return_value=now):
@@ -91,6 +102,7 @@ class ExpiryTests(StoreTestCase):
         with mock.patch("time.time", return_value=now + 11):
             self.assertIsNone(self.db.get("k"))
             self.assertEqual(self.db.ttl("k"), -2)
+
     def test_expiry_survives_restart(self):
         self.db.set("k", "v")
         self.db.expire("k", 30)
@@ -103,6 +115,8 @@ class ExpiryTests(StoreTestCase):
         self.db.expire("k", 30)
         self.db.set("k", "new")
         self.assertEqual(self.db.ttl("k"), -1)
+
+
 class TransactionTests(StoreTestCase):
     def test_commit_persists(self):
         self.db.begin()
@@ -118,6 +132,7 @@ class TransactionTests(StoreTestCase):
         self.db.abort()
         self.assertEqual(self.db.get("kept"), "old")
         self.assertIsNone(self.db.get("temporary"))
+
     def test_abort_writes_nothing_to_disk(self):
         self.db.set("a", "1")
         size = self.db_file.stat().st_size
@@ -136,6 +151,8 @@ class TransactionTests(StoreTestCase):
         self.assertFalse(self.db.abort())
         self.assertTrue(self.db.begin())
         self.assertFalse(self.db.begin())
+
+
 class HashAndListTests(StoreTestCase):
     def test_hset_return_values(self):
         self.assertEqual(self.db.hset("h", "f", "1"), 1)
@@ -148,6 +165,7 @@ class HashAndListTests(StoreTestCase):
         self.assertIsNone(self.db.hget("user", "nope"))
         self.assertEqual(self.db.hgetall("user"), [["name", "Jackie"], ["major", "CS"]])
         self.assertEqual(self.reopen().hget("user", "major"), "CS")
+
     def test_list_commands(self):
         self.db.rpush("items", "a")
         self.db.rpush("items", "b")
@@ -163,6 +181,7 @@ class HashAndListTests(StoreTestCase):
         self.assertEqual(self.db.lrange("l", 0, 99), ["a", "b", "c"])
         self.assertEqual(self.db.lrange("l", 5, 9), [])
         self.assertEqual(self.db.lrange("missing", 0, -1), [])
+
     def test_lpop_and_rpop(self):
         for item in ("a", "b", "c"):
             self.db.rpush("l", item)
@@ -183,6 +202,8 @@ class HashAndListTests(StoreTestCase):
             self.db.hset("s", "f", "v")
         with self.assertRaises(TypeError):
             self.db.rpush("s", "v")
+
+
 class LogRecoveryTests(StoreTestCase):
     def test_half_written_last_line_is_ignored(self):
         self.db.set("good", "1")
@@ -198,6 +219,7 @@ class LogRecoveryTests(StoreTestCase):
         reopened = self.reopen()
         reopened.set("fresh", "2")
         self.assertEqual(self.reopen().get("fresh"), "2")
+
     def test_unfinished_transaction_block_is_dropped(self):
         self.db.set("a", "1")
         with open(self.db_file, "a", encoding="utf-8", newline="") as log:
@@ -205,6 +227,8 @@ class LogRecoveryTests(StoreTestCase):
         reopened = self.reopen()
         self.assertEqual(reopened.get("a"), "1")
         self.assertIsNone(reopened.get("b"))
+
+
 class CommandLineTests(StoreTestCase):
     def run_cli(self, *lines):
         result = subprocess.run(
@@ -216,6 +240,7 @@ class CommandLineTests(StoreTestCase):
             check=True,
         )
         return result.stdout.splitlines()
+
     def test_set_get_and_missing(self):
         out = self.run_cli("SET a hello world", "GET a", "GET nope", "EXIT")
         self.assertEqual(out, ["OK", "hello world", "", "BYE"])
@@ -231,6 +256,7 @@ class CommandLineTests(StoreTestCase):
     def test_bad_input_prints_error(self):
         out = self.run_cli("GET", "SET onlykey", "NOPE", "INCR", "EXIT")
         self.assertEqual(out, ["ERROR", "ERROR", "ERROR", "ERROR", "BYE"])
+
 
 if __name__ == "__main__":
     unittest.main()

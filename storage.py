@@ -1,7 +1,7 @@
-
 import math
 import os
 import time
+
 
 class Entry:
     def __init__(self, key, kind, value):
@@ -9,6 +9,7 @@ class Entry:
         self.kind = kind
         self.value = value
         self.expires_at = None
+
     def copy(self):
         value = self.value
         if self.kind == "hash":
@@ -18,6 +19,8 @@ class Entry:
         clone = Entry(self.key, self.kind, value)
         clone.expires_at = self.expires_at
         return clone
+
+
 class KeyValueStore:
     def __init__(self, filename="data.db"):
         self.filename = filename
@@ -26,6 +29,7 @@ class KeyValueStore:
         self.pending = []
         self.backup = None
         self._load()
+
     def _load(self):
         """Rebuild the index by replaying data.db."""
         if not os.path.exists(self.filename):
@@ -57,6 +61,7 @@ class KeyValueStore:
             self._apply(line)
         except (ValueError, IndexError, TypeError):
             pass
+
     def _apply(self, line):
         """Apply one log line to memory only (never writes to the log)."""
         op = line.split(maxsplit=1)[0]
@@ -80,6 +85,7 @@ class KeyValueStore:
             self._mem_pop(line.split()[1], op == "LPOP")
         elif op == "FLUSHDB":
             self.entries = []
+
     def _append(self, lines):
         with open(self.filename, "a", encoding="utf-8", newline="") as log:
             log.write("\n".join(lines) + "\n")
@@ -97,6 +103,7 @@ class KeyValueStore:
             if entry.key == key:
                 return entry
         return None
+
     @staticmethod
     def _expired(entry, now=None):
         if entry.expires_at is None:
@@ -111,11 +118,13 @@ class KeyValueStore:
             self._log(f"DEL {key}")
             return None
         return entry
+
     def _typed(self, key, kind):
         entry = self._live(key)
         if entry is not None and entry.kind != kind:
             raise TypeError("WRONGTYPE")
         return entry
+
     def _mem_set(self, key, value):
         entry = self._find(key)
         if entry is None:
@@ -124,12 +133,14 @@ class KeyValueStore:
             entry.kind = "string"
             entry.value = value
             entry.expires_at = None
+
     def _mem_del(self, key):
         entry = self._find(key)
         if entry is None:
             return False
         self.entries.remove(entry)
         return True
+
     def _mem_hset(self, name, field, value):
         """Return 1 if the field is new, 0 if it was updated."""
         entry = self._find(name)
@@ -144,6 +155,7 @@ class KeyValueStore:
                 return 0
         entry.value.append([field, value])
         return 1
+
     def _mem_push(self, key, value, at_front):
         entry = self._find(key)
         if entry is None:
@@ -156,6 +168,7 @@ class KeyValueStore:
         else:
             entry.value.append(value)
         return len(entry.value)
+
     def _mem_pop(self, key, at_front):
         """Remove and return one list element, or None if there is none."""
         entry = self._find(key)
@@ -175,6 +188,7 @@ class KeyValueStore:
     def get(self, key):
         entry = self._typed(key, "string")
         return None if entry is None else entry.value
+
     def delete(self, key):
         if self._live(key) is None:
             return 0
@@ -188,6 +202,7 @@ class KeyValueStore:
     def mset(self, pairs):
         for key, value in pairs:
             self.set(key, value)
+
     def mget(self, keys):
         return [self.get(key) for key in keys]
 
@@ -202,6 +217,7 @@ class KeyValueStore:
         total = (int(current) if current is not None else 0) + amount
         self.set(key, str(total))
         return total
+
     def expire(self, key, seconds):
         entry = self._live(key)
         if entry is None or seconds <= 0:
@@ -217,6 +233,7 @@ class KeyValueStore:
         if entry.expires_at is None:
             return -1
         return max(0, math.ceil(entry.expires_at - time.time()))
+
     def range(self, start, end):
         found = []
         for entry in self.entries[:]:
@@ -234,6 +251,7 @@ class KeyValueStore:
         self.pending = []
         self.backup = [entry.copy() for entry in self.entries]
         return True
+
     def commit(self):
         if not self.in_transaction:
             return False
@@ -248,6 +266,7 @@ class KeyValueStore:
         self.entries = self.backup
         self._end_transaction()
         return True
+
     def _end_transaction(self):
         self.in_transaction = False
         self.pending = []
@@ -258,6 +277,7 @@ class KeyValueStore:
         created = self._mem_hset(name, field, value)
         self._log(f"HSET {name} {field} {value}")
         return created
+
     def hget(self, name, field):
         entry = self._typed(name, "hash")
         if entry is None:
@@ -266,6 +286,7 @@ class KeyValueStore:
             if pair[0] == field:
                 return pair[1]
         return None
+
     def hgetall(self, name):
         entry = self._typed(name, "hash")
         if entry is None:
@@ -277,16 +298,19 @@ class KeyValueStore:
         size = self._mem_push(key, value, True)
         self._log(f"LPUSH {key} {value}")
         return size
+
     def rpush(self, key, value):
         self._typed(key, "list")
         size = self._mem_push(key, value, False)
         self._log(f"RPUSH {key} {value}")
         return size
+
     def lpop(self, key):
         return self._pop(key, "LPOP", True)
 
     def rpop(self, key):
         return self._pop(key, "RPOP", False)
+
     def _pop(self, key, op, at_front):
         entry = self._typed(key, "list")
         if entry is None:
@@ -308,6 +332,7 @@ class KeyValueStore:
             return []
         end = stop + 1
         return entry.value[start:end]
+
     def flushdb(self):
         self.entries = []
         self._log("FLUSHDB")
